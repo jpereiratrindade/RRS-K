@@ -555,7 +555,18 @@ json::Value canonical_state_payload(const RepresentationState& state) {
     obj.emplace("revision", u64_to_json(state.revision));
     obj.emplace("space_id", state.space_id);
     obj.emplace("state_id", state.state_id);
-    obj.emplace("transition", to_json(state.transition));
+
+    // Intrinsic transition payload omits host-store global `sequence` so state_digest
+    // remains invariant when a space is exported and imported into another store.
+    json::Object tr_intrinsic;
+    tr_intrinsic.emplace("affected_resource_id", optional_string_json(state.transition.affected_resource_id));
+    tr_intrinsic.emplace("operation", state.transition.operation);
+    tr_intrinsic.emplace("parameters", state.transition.parameters);
+    tr_intrinsic.emplace("parent_state_ids", string_vector_to_json(state.transition.parent_state_ids));
+    tr_intrinsic.emplace("provenance", to_json(state.transition.provenance));
+    tr_intrinsic.emplace("resulting_state_id", state.transition.resulting_state_id);
+    tr_intrinsic.emplace("space_id", state.transition.space_id);
+    obj.emplace("transition", json::Value{std::move(tr_intrinsic)});
     return json::Value{std::move(obj)};
 }
 
@@ -566,6 +577,7 @@ std::string compute_state_digest(const RepresentationState& state) {
 json::Value to_json(const RepresentationState& state) {
     auto payload = canonical_state_payload(state);
     auto* obj = payload.as_object();
+    obj->insert_or_assign("transition", to_json(state.transition));
     obj->emplace("state_digest", state.state_digest);
     return payload;
 }

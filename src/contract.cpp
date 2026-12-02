@@ -1,4 +1,5 @@
 #include "rrsk/contract.hpp"
+#include "rrsk/bundle.hpp"
 #include "rrsk/invariants.hpp"
 #include "rrsk/kernel.hpp"
 #include "rrsk/operations.hpp"
@@ -215,6 +216,47 @@ ContractResult execute_json(const KernelState& state, const json::Value& request
         res.emplace("deterministic_replay_ok", *replay);
         res.emplace("transitions_replayed", static_cast<std::int64_t>(state.transition_log.size()));
         return make_success(op_name, json::Value{std::move(res)});
+    }
+
+    if (op_name == "export_space_bundle") {
+        const auto spid = opt_string_param(*params_obj, "space_id");
+        if (!spid.has_value()) {
+            return make_error(
+                op_name, KernelErrorCode::InvalidParameter, "export_space_bundle requires 'space_id'");
+        }
+        auto bundle = export_space_bundle(state, *spid);
+        if (!bundle) {
+            return make_error(op_name, bundle.error());
+        }
+        return make_success(op_name, to_json(*bundle));
+    }
+
+    if (op_name == "import_space_bundle") {
+        const auto bundle_it = params_obj->find("bundle");
+        if (bundle_it == params_obj->end() || !bundle_it->second.is_object()) {
+            return make_error(
+                op_name,
+                KernelErrorCode::InvalidParameter,
+                "import_space_bundle requires 'bundle' object");
+        }
+        auto bundle = space_bundle_from_json(bundle_it->second);
+        if (!bundle) {
+            return make_error(op_name, bundle.error());
+        }
+        auto imported = import_space_bundle(state, *bundle);
+        if (!imported) {
+            return make_error(op_name, imported.error());
+        }
+        const auto& head_digest =
+            imported->state.states.at(imported->head_state_id)->state_digest;
+        json::Object res;
+        res.emplace("applied_transitions", static_cast<std::int64_t>(imported->applied_transitions));
+        res.emplace("head_state_id", imported->head_state_id);
+        res.emplace("root_space_id", imported->root_space_id);
+        res.emplace(
+            "skipped_identical_states", static_cast<std::int64_t>(imported->skipped_identical_states));
+        res.emplace("state_digest", head_digest);
+        return make_success(op_name, json::Value{std::move(res)}, std::move(imported->state));
     }
 
     // Write operations

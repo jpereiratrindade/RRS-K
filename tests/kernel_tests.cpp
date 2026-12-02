@@ -1,8 +1,11 @@
+#include "rrsk/bundle.hpp"
 #include "rrsk/contract.hpp"
 #include "rrsk/invariants.hpp"
 #include "rrsk/json.hpp"
 #include "rrsk/kernel.hpp"
+#include "rrsk/mcp.hpp"
 #include "rrsk/persistence.hpp"
+#include "rrsk/rest.hpp"
 #include "rrsk/sha256.hpp"
 
 #include <exception>
@@ -13,6 +16,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace rrsk;
@@ -365,6 +369,136 @@ void test_contract_v01() {
     check(!r_unk.ok, "Unknown op must fail");
 }
 
+void test_space_bundle_autonomy_and_portability() {
+    KernelState store_a;
+    store_a = must_apply(store_a, CreateSpaceOp{"sp_a", {}, prov({})});
+    store_a = must_apply(store_a, RegisterMaterialityOp{
+        "sp_a", "ma", "doc", "urn:a", sha256_hex("a"), {}, prov({})});
+    store_a = must_apply(store_a, ConstituteIdentityOp{"sp_a", "ida", std::nullopt, {}, prov({"ma"})});
+
+    // Store B contains an unrelated space first so sequence numbers differ!
+    KernelState store_b;
+    store_b = must_apply(store_b, CreateSpaceOp{"other", {}, prov({})});
+    store_b = must_apply(store_b, CreateSpaceOp{"sp_b", {}, prov({})});
+    store_b = must_apply(store_b, RegisterMaterialityOp{
+        "sp_b", "mb", "doc", "urn:b", sha256_hex("b"), {}, prov({})});
+    store_b = must_apply(store_b, ConstituteIdentityOp{"sp_b", "idb", std::nullopt, {}, prov({"mb"})});
+
+    const auto bundle_a = export_space_bundle(store_a, "sp_a").value();
+    const auto bundle_b = export_space_bundle(store_b, "sp_b").value();
+    check(verify_space_bundle(bundle_a).has_value(), "Bundle A must verify standalone");
+    check(verify_space_bundle(bundle_b).has_value(), "Bundle B must verify standalone");
+
+    // Import both into Store C and verify intrinsic SHA-256 digests match source stores
+    KernelState store_c;
+    auto imp_b = import_space_bundle(store_c, bundle_b).value();
+    store_c = imp_b.state;
+    auto imp_a = import_space_bundle(store_c, bundle_a).value();
+    store_c = imp_a.state;
+
+    check(store_c.states.at("sp_a@r2")->state_digest == store_a.states.at("sp_a@r2")->state_digest,
+          "Imported sp_a state_digest must match source Store A despite different global sequence");
+    check(store_c.states.at("sp_b@r2")->state_digest == store_b.states.at("sp_b@r2")->state_digest,
+          "Imported sp_b state_digest must match source Store B despite different global sequence");
+
+    // Compose inside Store C, export composed bundle, and import into Store D (transitive closure)
+    store_c = must_apply(store_c, ComposeSpacesOp{"sp_ab", {"sp_a@r2", "sp_b@r2"}, {}, prov({})});
+    const auto bundle_ab = export_space_bundle(store_c, "sp_ab").value();
+    check(bundle_ab.payload.spaces.size() == 3, "Composed bundle must carry sp_a, sp_b, sp_ab closure");
+
+    KernelState store_d;
+    auto imp_ab = import_space_bundle(store_d, bundle_ab).value();
+    check(imp_ab.state.spaces.size() == 3 && verify_invariants(imp_ab.state).ok(),
+          "Store D must receive complete transitive closure with all invariants intact");
+
+    // Idempotent re-import
+    auto reimp = import_space_bundle(imp_ab.state, bundle_a).value();
+    check(reimp.applied_transitions == 0 && reimp.skipped_identical_states == 3,
+          "Re-importing identical bundle must skip all states idempotently");
+}
+
+void test_mcp_protocol() {
+    const auto store_path = std::filesystem::temp_directory_path() / "rrsk_mcp_test_store.json";
+    auto ndjson = store_path;
+    ndjson.replace_extension(".transitions.ndjson");
+    std::error_code ec;
+    std::filesystem::remove(store_path, ec);
+    std::filesystem::remove(ndjson, ec);
+    check(save_store(KernelState{}, store_path).has_value(), "MCP test init store");
+
+    mcp::McpServer srv(store_path);
+    check(!srv.handle_message(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").has_value(),
+          "Notification must yield no response");
+
+    const auto bad_json = json::parse(*srv.handle_message("{broken")).value();
+    check(bad_json.find("error")->find("code")->as_int() == -32700, "Parse error must return -32700");
+
+    const auto unk_meth = json::parse(*srv.handle_message(R"({"jsonrpc":"2.0","id":9,"method":"no_such"})")).value();
+    check(unk_meth.find("error")->find("code")->as_int() == -32601, "Unknown method must return -32601");
+
+    const auto create_resp = json::parse(*srv.handle_message(
+        R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rrsk_create_space","arguments":{"space_id":"mcp_sp","provenance":{"method":"mcp","elaborated_by":"agent","authorized_by":"user","timestamp":"2026-12-01T00:00:00Z"}}}})"))
+                                 .value();
+    check(create_resp.find("result")->find("isError")->as_bool() == false, "MCP create_space must succeed");
+
+    const auto list_res = json::parse(*srv.handle_message(R"({"jsonrpc":"2.0","id":2,"method":"resources/list"})")).value();
+    check(list_res.find("result")->find("resources")->as_array()->size() == 3,
+          "MCP resources/list must list 3 resources for mcp_sp");
+
+    const auto read_res = json::parse(*srv.handle_message(
+        R"({"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"rrsk://spaces/mcp_sp/trajectory"}})"))
+                              .value();
+    check(read_res.find("result")->find("contents")->as_array()->size() == 1,
+          "MCP resources/read trajectory must return 1 content item");
+
+    std::filesystem::remove(store_path, ec);
+    std::filesystem::remove(ndjson, ec);
+}
+
+void test_rest_router_and_live_http() {
+    const auto store_path = std::filesystem::temp_directory_path() / "rrsk_rest_test_store.json";
+    auto ndjson = store_path;
+    ndjson.replace_extension(".transitions.ndjson");
+    std::error_code ec;
+    std::filesystem::remove(store_path, ec);
+    std::filesystem::remove(ndjson, ec);
+    check(save_store(KernelState{}, store_path).has_value(), "REST test init store");
+
+    rest::RestRouter router(store_path);
+    check(router.handle({"GET", "/health", {}, ""}).status == 200, "Health must be 200");
+    check(router.handle({"GET", "/v0.1/spaces/missing", {}, ""}).status == 404, "Missing space must be 404");
+
+    const auto created = router.handle({
+        "POST", "/v0.1/spaces", {},
+        R"({"space_id":"rest_sp","provenance":{"method":"http","elaborated_by":"client","authorized_by":"auth","timestamp":"2026-12-01T00:00:00Z"}})"});
+    check(created.status == 201, "POST /v0.1/spaces must return 201");
+
+    const auto dup = router.handle({
+        "POST", "/v0.1/spaces", {},
+        R"({"space_id":"rest_sp","provenance":{"method":"http","elaborated_by":"client","authorized_by":"auth","timestamp":"2026-12-01T00:00:00Z"}})"});
+    check(dup.status == 409, "Duplicate space must return 409");
+
+    // Live TCP HTTP/1.1 test
+    rest::RestServer server(store_path);
+    const auto port = server.start("127.0.0.1", 0);
+    check(port.has_value(), "RestServer::start must succeed");
+    std::jthread th([&](std::stop_token) { server.serve_loop(); });
+
+    const auto live_mat = rest::http_request_localhost(*port, {
+        "POST", "/v0.1/spaces/rest_sp/materialities", {},
+        R"({"id":"m_http","kind":"doc","locator":"urn:http:1","digest":"abcd","provenance":{"method":"http","elaborated_by":"client","authorized_by":"auth","timestamp":"2026-12-01T00:01:00Z"}})"});
+    check(live_mat.has_value() && live_mat->status == 201, "Live HTTP POST materiality must return 201");
+
+    const auto live_verify = rest::http_request_localhost(*port, {"GET", "/v0.1/verify", {}, ""});
+    check(live_verify.has_value() && live_verify->status == 200, "Live HTTP GET /v0.1/verify must return 200");
+
+    server.request_stop();
+    th.join();
+
+    std::filesystem::remove(store_path, ec);
+    std::filesystem::remove(ndjson, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -385,6 +519,9 @@ int main() {
         {"persistence_and_tamper_detection", test_persistence_and_tamper_detection},
         {"deterministic_replay", test_deterministic_replay},
         {"contract_v01", test_contract_v01},
+        {"space_bundle_autonomy_and_portability", test_space_bundle_autonomy_and_portability},
+        {"mcp_protocol", test_mcp_protocol},
+        {"rest_router_and_live_http", test_rest_router_and_live_http},
     };
 
     int failures = 0;

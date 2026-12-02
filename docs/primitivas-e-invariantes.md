@@ -49,7 +49,7 @@ Acompanhados por:
 8. **Recuperabilidade (`recoverability`)**: toda referência em `spaces`, `history`, `head_state_id`, `parent_state_ids`, `constituent_states` e `transition_log` resolve para um snapshot existente e não nulo, com `origins` presente para todo recurso.
 9. **Previsibilidade (`predictability`)**: sequência contígua `1..N` no `transition_log` e equivalência exata bit a bit de todos os `state_digest` sob reexecução completa (`verify_replay_predictability`).
 
-## 5. Contrato JSON Versionado (`rrsk/0.1`)
+## 5. Contrato JSON Versionado (`rrsk/0.1`) e Interfaces de Consumo
 
 Requisição:
 ```json
@@ -71,7 +71,16 @@ Resposta:
 ```
 Em caso de erro, `"ok": false` e `"error": {"code": "...", "message": "...", "detail": "..."}`.
 
-## 6. Nota sobre Verificação Técnica vs. Avaliação Experimental
+Todas as interfaces de consumo delegam diretamente para `rrsk::contract::execute_json`, sem duplicação da lógica do kernel:
+- **CLI (`rrsk`)**: subcomandos diretos, `exec`, `export-bundle`, `import-bundle`, `mcp` e `serve`.
+- **REST API (`rrsk serve`)**: servidor HTTP/1.1 em `/v0.1/*` (`/health`, `/v0.1/exec`, `/v0.1/spaces`, `/v0.1/spaces/{id}/bundle`, `/v0.1/compose`, `/v0.1/bundles/import`, `/v0.1/states/{id}`, `/v0.1/verify`).
+- **MCP (`rrsk mcp`)**: servidor JSON-RPC 2.0 sobre stdio expondo 18 tools (`rrsk_*`) e recursos dinâmicos `rrsk://spaces/<id>[/trajectory|/bundle]`.
 
-Os testes automatizados verificam a conformidade técnica das primitivas, dos invariantes, da persistência e da reprodutibilidade determinística. A suficiência científica e epistemológica das hipóteses **H01–H04** permanece objeto de exame experimental contínuo sobre domínios diversos (a exemplo de `experiments/dual_domain_experiment.cpp`).
+## 6. Autonomia e Portabilidade Individual de Espaços (`rrsk-space-bundle/0.1`)
+
+O `state_digest` de cada `RepresentationState` é calculado sobre o payload intrínseco do espaço (excluindo o `sequence` global do store hospedeiro). Isso permite exportar qualquer espaço com seu fechamento causal transitivo em um `SpaceBundle` autônomo (`export_space_bundle`), verificar sua integridade e reexecução determinística (`verify_space_bundle`) e importá-lo atomicamente em outro store independente (`import_space_bundle`) preservando idênticos digests SHA-256.
+
+## 7. Nota sobre Verificação Técnica vs. Avaliação Experimental
+
+Os testes automatizados verificam a conformidade técnica das primitivas, dos invariantes, da persistência, da portabilidade de bundles e dos adaptadores REST/MCP/CLI. A suficiência científica e epistemológica das hipóteses **H01–H04** e das propriedades de autonomia e disponibilização dinâmica permanece objeto de exame experimental contínuo sobre domínios diversos (a exemplo de `experiments/dual_domain_experiment.cpp` e `experiments/autonomy_and_portability_experiment.cpp`).
 

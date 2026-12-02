@@ -1,9 +1,14 @@
+#include "rrsk/bundle.hpp"
 #include "rrsk/contract.hpp"
 #include "rrsk/invariants.hpp"
 #include "rrsk/json.hpp"
 #include "rrsk/kernel.hpp"
+#include "rrsk/mcp.hpp"
 #include "rrsk/persistence.hpp"
+#include "rrsk/rest.hpp"
 
+#include <charconv>
+#include <csignal>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -108,7 +113,7 @@ struct ParsedArgs {
 
 void print_help() {
     std::cout <<
-R"(rrsk 0.1.0 — RRS-K Representation Kernel CLI (contract rrsk/0.1)
+R"(rrsk 0.2.0 — RRS-K Representation Kernel CLI (contract rrsk/0.1)
 
 Usage:
   rrsk version | help
@@ -120,6 +125,10 @@ Usage:
   rrsk trace-provenance --store <path> --state <state_id> --resource <resource_id>
   rrsk project-constituent --store <path> --composed-state <state_id> --origin-space <space_id>
   rrsk verify --store <path>
+  rrsk export-bundle --store <path> --space <space_id> --output <bundle.json>
+  rrsk import-bundle --store <path> --input <bundle.json>
+  rrsk mcp --store <path>
+  rrsk serve --store <path> [--host 127.0.0.1] [--port 8080]
 
 Write primitives (all share --store <path> and provenance flags):
   --method <str> --elaborated-by <str> --authorized-by <str> --timestamp <str>
@@ -217,7 +226,7 @@ int main(int argc, char* argv[]) {
         return 0;
     }
     if (args.command == "version") {
-        std::cout << "rrsk 0.1.0 (contract " << contract::kContractVersion << ")\n";
+        std::cout << "rrsk 0.2.0 (contract " << contract::kContractVersion << ")\n";
         return 0;
     }
 
@@ -328,6 +337,134 @@ int main(int argc, char* argv[]) {
         }
         std::cout << json::dump(json::Value{std::move(out)}, true, 2) << "\n";
         return (inv_report.ok() && replay.has_value() && *replay) ? 0 : 1;
+    }
+
+    if (args.command == "export-bundle") {
+        const auto sp_opt = args.get_one("space");
+        const auto out_opt = args.get_one("output");
+        if (!sp_opt || !out_opt) {
+            std::cerr << "export-bundle requires '--space <space_id>' and '--output <bundle.json>'\n";
+            return 2;
+        }
+        auto ks = load_store(store_path);
+        if (!ks) {
+            std::cerr << std::format("Error [{}]: {}\n", to_string(ks.error().code), ks.error().message);
+            return 1;
+        }
+        auto bundle = export_space_bundle(*ks, *sp_opt);
+        if (!bundle) {
+            std::cerr << std::format("Export error [{}]: {}\n",
+                                     to_string(bundle.error().code), bundle.error().message);
+            return 1;
+        }
+        if (auto saved = save_space_bundle(*bundle, *out_opt); !saved) {
+            std::cerr << std::format("Save bundle error [{}]: {}\n",
+                                     to_string(saved.error().code), saved.error().message);
+            return 1;
+        }
+        json::Object out;
+        out.emplace("bundle_digest", bundle->bundle_digest);
+        out.emplace("contract", std::string(contract::kContractVersion));
+        out.emplace("exported_head_state_id", bundle->exported_head_state_id);
+        out.emplace("format", bundle->format);
+        out.emplace("ok", true);
+        out.emplace("output", *out_opt);
+        out.emplace("root_space_id", bundle->root_space_id);
+        out.emplace("spaces_in_closure", static_cast<std::int64_t>(bundle->payload.spaces.size()));
+        out.emplace("transitions_in_closure", static_cast<std::int64_t>(bundle->payload.transition_log.size()));
+        std::cout << json::dump(json::Value{std::move(out)}, true, 2) << "\n";
+        return 0;
+    }
+
+    if (args.command == "import-bundle") {
+        const auto in_opt = args.get_one("input");
+        if (!in_opt) {
+            std::cerr << "import-bundle requires '--input <bundle.json>'\n";
+            return 2;
+        }
+        auto ks = load_store(store_path);
+        if (!ks) {
+            std::cerr << std::format("Error [{}]: {}\n", to_string(ks.error().code), ks.error().message);
+            return 1;
+        }
+        auto bundle = load_space_bundle(*in_opt);
+        if (!bundle) {
+            std::cerr << std::format("Load bundle error [{}]: {}\n",
+                                     to_string(bundle.error().code), bundle.error().message);
+            return 1;
+        }
+        auto imported = import_space_bundle(*ks, *bundle);
+        if (!imported) {
+            std::cerr << std::format("Import error [{}]: {}\n",
+                                     to_string(imported.error().code), imported.error().message);
+            return 1;
+        }
+        if (auto saved = save_store(imported->state, store_path); !saved) {
+            std::cerr << std::format("Save error [{}]: {}\n",
+                                     to_string(saved.error().code), saved.error().message);
+            return 1;
+        }
+        json::Object out;
+        out.emplace("applied_transitions", static_cast<std::int64_t>(imported->applied_transitions));
+        out.emplace("contract", std::string(contract::kContractVersion));
+        out.emplace("head_state_id", imported->head_state_id);
+        out.emplace("ok", true);
+        out.emplace("root_space_id", imported->root_space_id);
+        out.emplace(
+            "skipped_identical_states", static_cast<std::int64_t>(imported->skipped_identical_states));
+        out.emplace("state_digest", imported->state.states.at(imported->head_state_id)->state_digest);
+        std::cout << json::dump(json::Value{std::move(out)}, true, 2) << "\n";
+        return 0;
+    }
+
+    if (args.command == "mcp") {
+        if (!std::filesystem::exists(store_path)) {
+            std::cerr << std::format("Store '{}' does not exist (run 'rrsk init' first)\n",
+                                     store_path.string());
+            return 1;
+        }
+        mcp::McpServer server(store_path);
+        return server.run_stdio(std::cin, std::cout);
+    }
+
+    if (args.command == "serve") {
+        if (!std::filesystem::exists(store_path)) {
+            std::cerr << std::format("Store '{}' does not exist (run 'rrsk init' first)\n",
+                                     store_path.string());
+            return 1;
+        }
+        const std::string host = args.get_one("host").value_or("127.0.0.1");
+        std::uint16_t port = 8080;
+        if (const auto port_str = args.get_one("port")) {
+            const auto [ptr, ec] = std::from_chars(
+                port_str->data(), port_str->data() + port_str->size(), port);
+            if (ec != std::errc{} || ptr != port_str->data() + port_str->size()) {
+                std::cerr << std::format("Invalid --port '{}'\n", *port_str);
+                return 2;
+            }
+        }
+        static rest::RestServer* g_server = nullptr;
+        rest::RestServer server(store_path);
+        auto bound = server.start(host, port);
+        if (!bound) {
+            std::cerr << std::format("Server start error [{}]: {}\n",
+                                     to_string(bound.error().code), bound.error().message);
+            return 1;
+        }
+        g_server = &server;
+        auto stop_handler = +[](int) {
+            if (g_server) {
+                g_server->request_stop();
+            }
+        };
+        std::signal(SIGINT, stop_handler);
+        std::signal(SIGTERM, stop_handler);
+        std::cerr << std::format(
+            "rrsk REST API ({}) listening on http://{}:{} (store: {})\n",
+            contract::kContractVersion, host, *bound, store_path.string());
+        server.serve_loop();
+        g_server = nullptr;
+        return 0;
     }
 
     auto make_req = [&](std::string_view op, json::Object params) {
