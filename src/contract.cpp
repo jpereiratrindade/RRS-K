@@ -204,7 +204,15 @@ ContractResult execute_json(const KernelState& state, const json::Value& request
 
     if (op_name == "verify_invariants") {
         const auto report = verify_invariants(state);
-        return make_success(op_name, to_json(report));
+        auto payload = to_json(report);
+        auto* obj = payload.as_object();
+        obj->emplace("digest_scheme", std::string(to_string(state.digest_scheme)));
+        obj->emplace("migrations_count", static_cast<std::int64_t>(state.migrations.size()));
+        obj->emplace("store_format", state.store_format);
+        obj->emplace(
+            "verification_scope",
+            "Cryptographic and structural consistency verified; external historical authenticity and institutional authorization depend on external custody/governance.");
+        return make_success(op_name, payload);
     }
 
     if (op_name == "verify_replay") {
@@ -214,7 +222,25 @@ ContractResult execute_json(const KernelState& state, const json::Value& request
         }
         json::Object res;
         res.emplace("deterministic_replay_ok", *replay);
+        res.emplace("digest_scheme", std::string(to_string(state.digest_scheme)));
+        res.emplace("store_format", state.store_format);
         res.emplace("transitions_replayed", static_cast<std::int64_t>(state.transition_log.size()));
+        return make_success(op_name, json::Value{std::move(res)});
+    }
+
+    if (op_name == "list_migrations") {
+        json::Array arr;
+        arr.reserve(state.migrations.size());
+        for (const auto& mr : state.migrations) {
+            arr.push_back(to_json(mr));
+        }
+        json::Object res;
+        res.emplace("digest_scheme", std::string(to_string(state.digest_scheme)));
+        res.emplace("migrations", json::Value{std::move(arr)});
+        res.emplace("store_format", state.store_format);
+        res.emplace(
+            "verification_scope",
+            "Migration records prove cryptographic digest continuity under original sequences; external authenticity relies on source archive custody.");
         return make_success(op_name, json::Value{std::move(res)});
     }
 
@@ -232,6 +258,13 @@ ContractResult execute_json(const KernelState& state, const json::Value& request
     }
 
     if (op_name == "import_space_bundle") {
+        if (state.store_format != kStoreFormatV2 || state.digest_scheme != DigestScheme::V2_Intrinsic) {
+            return make_error(
+                op_name,
+                KernelErrorCode::MigrationRequired,
+                std::format("Store uses legacy format '{}' ({}); explicit migration via 'rrsk migrate-store' is required before mutating",
+                            state.store_format, to_string(state.digest_scheme)));
+        }
         const auto bundle_it = params_obj->find("bundle");
         if (bundle_it == params_obj->end() || !bundle_it->second.is_object()) {
             return make_error(
@@ -259,10 +292,17 @@ ContractResult execute_json(const KernelState& state, const json::Value& request
         return make_success(op_name, json::Value{std::move(res)}, std::move(imported->state));
     }
 
-    // Write operations
+    // Write operations: guard against silent mutation of legacy rrsk-store/0.1 stores
     auto parsed_op = operation_from_json(op_name, params_val);
     if (!parsed_op) {
         return make_error(op_name, parsed_op.error());
+    }
+    if (state.store_format != kStoreFormatV2 || state.digest_scheme != DigestScheme::V2_Intrinsic) {
+        return make_error(
+            op_name,
+            KernelErrorCode::MigrationRequired,
+            std::format("Store uses legacy format '{}' ({}); explicit migration via 'rrsk migrate-store' is required before mutating",
+                        state.store_format, to_string(state.digest_scheme)));
     }
 
     auto outcome = Kernel::apply(state, *parsed_op);

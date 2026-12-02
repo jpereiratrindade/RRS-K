@@ -1,0 +1,698 @@
+{
+  "format": "rrsk-store/0.1",
+  "next_transition_seq": 7,
+  "spaces": {
+    "leg_a": {
+      "head_state_id": "leg_a@r2",
+      "history": [
+        "leg_a@r0",
+        "leg_a@r1",
+        "leg_a@r2"
+      ],
+      "space_id": "leg_a"
+    },
+    "leg_b": {
+      "head_state_id": "leg_b@r2",
+      "history": [
+        "leg_b@r0",
+        "leg_b@r1",
+        "leg_b@r2"
+      ],
+      "space_id": "leg_b"
+    }
+  },
+  "states": {
+    "leg_a@r0": {
+      "constituent_states": [],
+      "contexts": [],
+      "correspondences": [],
+      "descriptors": [],
+      "identities": [],
+      "materialities": [],
+      "metadata": {},
+      "next_resource_seq": 1,
+      "origins": {},
+      "parent_state_ids": [],
+      "relations": [],
+      "revision": 0,
+      "space_id": "leg_a",
+      "state_digest": "635f9d8a80646b232f39e3059505bcee391b38a50c082d0cb94ba177a5d71b4e",
+      "state_id": "leg_a@r0",
+      "transition": {
+        "affected_resource_id": null,
+        "operation": "create_space",
+        "parameters": {
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:00:00Z"
+          },
+          "space_id": "leg_a"
+        },
+        "parent_state_ids": [],
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:00:00Z"
+        },
+        "resulting_state_id": "leg_a@r0",
+        "sequence": 1,
+        "space_id": "leg_a"
+      }
+    },
+    "leg_a@r1": {
+      "constituent_states": [],
+      "contexts": [],
+      "correspondences": [],
+      "descriptors": [],
+      "identities": [],
+      "materialities": [
+        {
+          "digest": "f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114",
+          "id": "m_a1",
+          "kind": "doc",
+          "locator": "urn:leg:a1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:02:00Z"
+          }
+        }
+      ],
+      "metadata": {},
+      "next_resource_seq": 1,
+      "origins": {
+        "m_a1": [
+          {
+            "space_id": "leg_a",
+            "state_id": "leg_a@r1"
+          }
+        ]
+      },
+      "parent_state_ids": [
+        "leg_a@r0"
+      ],
+      "relations": [],
+      "revision": 1,
+      "space_id": "leg_a",
+      "state_digest": "c7e645eae138e90a6be8790ad99e3613e21801649ccbb61768f005615d03d497",
+      "state_id": "leg_a@r1",
+      "transition": {
+        "affected_resource_id": "m_a1",
+        "operation": "register_materiality",
+        "parameters": {
+          "digest": "f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114",
+          "id": "m_a1",
+          "kind": "doc",
+          "locator": "urn:leg:a1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:02:00Z"
+          },
+          "space_id": "leg_a"
+        },
+        "parent_state_ids": [
+          "leg_a@r0"
+        ],
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:02:00Z"
+        },
+        "resulting_state_id": "leg_a@r1",
+        "sequence": 3,
+        "space_id": "leg_a"
+      }
+    },
+    "leg_a@r2": {
+      "constituent_states": [],
+      "contexts": [],
+      "correspondences": [],
+      "descriptors": [],
+      "identities": [
+        {
+          "context_id": null,
+          "id": "id_a1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [
+              "m_a1"
+            ],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:04:00Z"
+          },
+          "status": "active"
+        }
+      ],
+      "materialities": [
+        {
+          "digest": "f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114",
+          "id": "m_a1",
+          "kind": "doc",
+          "locator": "urn:leg:a1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:02:00Z"
+          }
+        }
+      ],
+      "metadata": {},
+      "next_resource_seq": 1,
+      "origins": {
+        "id_a1": [
+          {
+            "space_id": "leg_a",
+            "state_id": "leg_a@r2"
+          }
+        ],
+        "m_a1": [
+          {
+            "space_id": "leg_a",
+            "state_id": "leg_a@r1"
+          }
+        ]
+      },
+      "parent_state_ids": [
+        "leg_a@r1"
+      ],
+      "relations": [],
+      "revision": 2,
+      "space_id": "leg_a",
+      "state_digest": "19a117400afa4648a1bb7bc52b12a7c2002c40ac092b31f1c9205a6229b8ea91",
+      "state_id": "leg_a@r2",
+      "transition": {
+        "affected_resource_id": "id_a1",
+        "operation": "constitute_identity",
+        "parameters": {
+          "context_id": null,
+          "id": "id_a1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [
+              "m_a1"
+            ],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:04:00Z"
+          },
+          "space_id": "leg_a"
+        },
+        "parent_state_ids": [
+          "leg_a@r1"
+        ],
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [
+            "m_a1"
+          ],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:04:00Z"
+        },
+        "resulting_state_id": "leg_a@r2",
+        "sequence": 5,
+        "space_id": "leg_a"
+      }
+    },
+    "leg_b@r0": {
+      "constituent_states": [],
+      "contexts": [],
+      "correspondences": [],
+      "descriptors": [],
+      "identities": [],
+      "materialities": [],
+      "metadata": {},
+      "next_resource_seq": 1,
+      "origins": {},
+      "parent_state_ids": [],
+      "relations": [],
+      "revision": 0,
+      "space_id": "leg_b",
+      "state_digest": "9d5de4baae9bf447f9e4b88e312038482a09ae175a32d9655574fde34b56e694",
+      "state_id": "leg_b@r0",
+      "transition": {
+        "affected_resource_id": null,
+        "operation": "create_space",
+        "parameters": {
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:01:00Z"
+          },
+          "space_id": "leg_b"
+        },
+        "parent_state_ids": [],
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:01:00Z"
+        },
+        "resulting_state_id": "leg_b@r0",
+        "sequence": 2,
+        "space_id": "leg_b"
+      }
+    },
+    "leg_b@r1": {
+      "constituent_states": [],
+      "contexts": [],
+      "correspondences": [],
+      "descriptors": [],
+      "identities": [],
+      "materialities": [
+        {
+          "digest": "7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193",
+          "id": "m_b1",
+          "kind": "doc",
+          "locator": "urn:leg:b1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:03:00Z"
+          }
+        }
+      ],
+      "metadata": {},
+      "next_resource_seq": 1,
+      "origins": {
+        "m_b1": [
+          {
+            "space_id": "leg_b",
+            "state_id": "leg_b@r1"
+          }
+        ]
+      },
+      "parent_state_ids": [
+        "leg_b@r0"
+      ],
+      "relations": [],
+      "revision": 1,
+      "space_id": "leg_b",
+      "state_digest": "72e484778218a123ccb4e13e255c7284eee0db4ef29a6e834e8b6530720a6e50",
+      "state_id": "leg_b@r1",
+      "transition": {
+        "affected_resource_id": "m_b1",
+        "operation": "register_materiality",
+        "parameters": {
+          "digest": "7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193",
+          "id": "m_b1",
+          "kind": "doc",
+          "locator": "urn:leg:b1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:03:00Z"
+          },
+          "space_id": "leg_b"
+        },
+        "parent_state_ids": [
+          "leg_b@r0"
+        ],
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:03:00Z"
+        },
+        "resulting_state_id": "leg_b@r1",
+        "sequence": 4,
+        "space_id": "leg_b"
+      }
+    },
+    "leg_b@r2": {
+      "constituent_states": [],
+      "contexts": [],
+      "correspondences": [],
+      "descriptors": [],
+      "identities": [
+        {
+          "context_id": null,
+          "id": "id_b1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [
+              "m_b1"
+            ],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:05:00Z"
+          },
+          "status": "active"
+        }
+      ],
+      "materialities": [
+        {
+          "digest": "7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193",
+          "id": "m_b1",
+          "kind": "doc",
+          "locator": "urn:leg:b1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:03:00Z"
+          }
+        }
+      ],
+      "metadata": {},
+      "next_resource_seq": 1,
+      "origins": {
+        "id_b1": [
+          {
+            "space_id": "leg_b",
+            "state_id": "leg_b@r2"
+          }
+        ],
+        "m_b1": [
+          {
+            "space_id": "leg_b",
+            "state_id": "leg_b@r1"
+          }
+        ]
+      },
+      "parent_state_ids": [
+        "leg_b@r1"
+      ],
+      "relations": [],
+      "revision": 2,
+      "space_id": "leg_b",
+      "state_digest": "edfe0e478b34b0a5ba1447dbd0d762036debbfd2171ecb0d167f8b166680d729",
+      "state_id": "leg_b@r2",
+      "transition": {
+        "affected_resource_id": "id_b1",
+        "operation": "constitute_identity",
+        "parameters": {
+          "context_id": null,
+          "id": "id_b1",
+          "metadata": {},
+          "provenance": {
+            "authorized_by": "authority",
+            "elaborated_by": "curator",
+            "materiality_ids": [
+              "m_b1"
+            ],
+            "metadata": {},
+            "method": "fixture_seed",
+            "rationale_ref": "frozen",
+            "timestamp": "2026-12-01T01:05:00Z"
+          },
+          "space_id": "leg_b"
+        },
+        "parent_state_ids": [
+          "leg_b@r1"
+        ],
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [
+            "m_b1"
+          ],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:05:00Z"
+        },
+        "resulting_state_id": "leg_b@r2",
+        "sequence": 6,
+        "space_id": "leg_b"
+      }
+    }
+  },
+  "transition_log": [
+    {
+      "affected_resource_id": null,
+      "operation": "create_space",
+      "parameters": {
+        "metadata": {},
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:00:00Z"
+        },
+        "space_id": "leg_a"
+      },
+      "parent_state_ids": [],
+      "provenance": {
+        "authorized_by": "authority",
+        "elaborated_by": "curator",
+        "materiality_ids": [],
+        "metadata": {},
+        "method": "fixture_seed",
+        "rationale_ref": "frozen",
+        "timestamp": "2026-12-01T01:00:00Z"
+      },
+      "resulting_state_id": "leg_a@r0",
+      "sequence": 1,
+      "space_id": "leg_a"
+    },
+    {
+      "affected_resource_id": null,
+      "operation": "create_space",
+      "parameters": {
+        "metadata": {},
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:01:00Z"
+        },
+        "space_id": "leg_b"
+      },
+      "parent_state_ids": [],
+      "provenance": {
+        "authorized_by": "authority",
+        "elaborated_by": "curator",
+        "materiality_ids": [],
+        "metadata": {},
+        "method": "fixture_seed",
+        "rationale_ref": "frozen",
+        "timestamp": "2026-12-01T01:01:00Z"
+      },
+      "resulting_state_id": "leg_b@r0",
+      "sequence": 2,
+      "space_id": "leg_b"
+    },
+    {
+      "affected_resource_id": "m_a1",
+      "operation": "register_materiality",
+      "parameters": {
+        "digest": "f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114",
+        "id": "m_a1",
+        "kind": "doc",
+        "locator": "urn:leg:a1",
+        "metadata": {},
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:02:00Z"
+        },
+        "space_id": "leg_a"
+      },
+      "parent_state_ids": [
+        "leg_a@r0"
+      ],
+      "provenance": {
+        "authorized_by": "authority",
+        "elaborated_by": "curator",
+        "materiality_ids": [],
+        "metadata": {},
+        "method": "fixture_seed",
+        "rationale_ref": "frozen",
+        "timestamp": "2026-12-01T01:02:00Z"
+      },
+      "resulting_state_id": "leg_a@r1",
+      "sequence": 3,
+      "space_id": "leg_a"
+    },
+    {
+      "affected_resource_id": "m_b1",
+      "operation": "register_materiality",
+      "parameters": {
+        "digest": "7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193",
+        "id": "m_b1",
+        "kind": "doc",
+        "locator": "urn:leg:b1",
+        "metadata": {},
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:03:00Z"
+        },
+        "space_id": "leg_b"
+      },
+      "parent_state_ids": [
+        "leg_b@r0"
+      ],
+      "provenance": {
+        "authorized_by": "authority",
+        "elaborated_by": "curator",
+        "materiality_ids": [],
+        "metadata": {},
+        "method": "fixture_seed",
+        "rationale_ref": "frozen",
+        "timestamp": "2026-12-01T01:03:00Z"
+      },
+      "resulting_state_id": "leg_b@r1",
+      "sequence": 4,
+      "space_id": "leg_b"
+    },
+    {
+      "affected_resource_id": "id_a1",
+      "operation": "constitute_identity",
+      "parameters": {
+        "context_id": null,
+        "id": "id_a1",
+        "metadata": {},
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [
+            "m_a1"
+          ],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:04:00Z"
+        },
+        "space_id": "leg_a"
+      },
+      "parent_state_ids": [
+        "leg_a@r1"
+      ],
+      "provenance": {
+        "authorized_by": "authority",
+        "elaborated_by": "curator",
+        "materiality_ids": [
+          "m_a1"
+        ],
+        "metadata": {},
+        "method": "fixture_seed",
+        "rationale_ref": "frozen",
+        "timestamp": "2026-12-01T01:04:00Z"
+      },
+      "resulting_state_id": "leg_a@r2",
+      "sequence": 5,
+      "space_id": "leg_a"
+    },
+    {
+      "affected_resource_id": "id_b1",
+      "operation": "constitute_identity",
+      "parameters": {
+        "context_id": null,
+        "id": "id_b1",
+        "metadata": {},
+        "provenance": {
+          "authorized_by": "authority",
+          "elaborated_by": "curator",
+          "materiality_ids": [
+            "m_b1"
+          ],
+          "metadata": {},
+          "method": "fixture_seed",
+          "rationale_ref": "frozen",
+          "timestamp": "2026-12-01T01:05:00Z"
+        },
+        "space_id": "leg_b"
+      },
+      "parent_state_ids": [
+        "leg_b@r1"
+      ],
+      "provenance": {
+        "authorized_by": "authority",
+        "elaborated_by": "curator",
+        "materiality_ids": [
+          "m_b1"
+        ],
+        "metadata": {},
+        "method": "fixture_seed",
+        "rationale_ref": "frozen",
+        "timestamp": "2026-12-01T01:05:00Z"
+      },
+      "resulting_state_id": "leg_b@r2",
+      "sequence": 6,
+      "space_id": "leg_b"
+    }
+  ]
+}

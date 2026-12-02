@@ -1,6 +1,6 @@
-# RRS-K — Kernel de Constituição de Espaços de Representação (v0.2.0)
+# RRS-K — Kernel de Constituição de Espaços de Representação (v0.2.1)
 
-Implementação experimental em **C++26** (`-std=c++26`, zero dependências externas além da biblioteca padrão C++) do kernel **RRS-K**, orientada pelos invariantes definidos em [docs/documento-fundador.md](docs/documento-fundador.md) e formalizados em [docs/primitivas-e-invariantes.md](docs/primitivas-e-invariantes.md).
+Implementação experimental em **C++26** (`-std=c++26`, zero dependências externas além da biblioteca padrão C++) do kernel **RRS-K**, orientada pelos invariantes definidos em [docs/documento-fundador.md](docs/documento-fundador.md), formalizados em [docs/primitivas-e-invariantes.md](docs/primitivas-e-invariantes.md) e com versionamento/migração detalhados em [docs/migracao-e-continuidade.md](docs/migracao-e-continuidade.md).
 
 ## Estrutura
 
@@ -8,7 +8,8 @@ Implementação experimental em **C++26** (`-std=c++26`, zero dependências exte
 - `src/cli/main.cpp`: interface CLI (`rrsk`) consumindo diretamente o contrato/núcleo, além dos modos `mcp`, `serve`, `export-bundle` e `import-bundle`.
 - `experiments/dual_domain_experiment.cpp`: experimento com duas representações (`Conhecimento A` + `Conhecimento B` -> `Composição AB`) seguido de troca completa de domínio (bacia hidrográfica + ictiofauna).
 - `experiments/autonomy_and_portability_experiment.cpp`: experimento ponta a ponta de autonomia, portabilidade entre 4 stores independentes via `SpaceBundle`, REST API ao vivo e servidor MCP.
-- `tests/kernel_tests.cpp`: suíte de testes unitários e de invariantes sem dependências externas.
+- `experiments/continuity_migration_experiment.cpp`: experimento de continuidade verificando leitura de acervo legado `rrsk-store/0.1`, migração explícita para `rrsk-store/0.2` e verificação das provas históricas após portabilidade.
+- `tests/kernel_tests.cpp`: suíte de testes unitários, de invariantes e de regressão com fixtures legadas congeladas.
 
 ## Compilação e Execução
 
@@ -23,12 +24,17 @@ Executar os experimentos diretamente:
 ```bash
 ./build/rrsk_dual_domain_experiment
 ./build/rrsk_autonomy_portability_experiment
+./build/rrsk_continuity_migration_experiment
 ```
 
-## CLI, Portabilidade, REST API e MCP
+## CLI, Migração, Portabilidade, REST API e MCP
 
 ```bash
-# Inicialização e criação de espaço
+# Migração explícita e não destrutiva de acervo legado (rrsk-store/0.1 -> rrsk-store/0.2)
+./build/rrsk verify --store /caminho/legado/store.json
+./build/rrsk migrate-store --input /caminho/legado/store.json --output /caminho/novo/store_v02.json \
+  --elaborated-by pesquisa --authorized-by curadoria --timestamp 2026-12-01T23:45:00Z
+./build/rrsk migrations --store /caminho/novo/store_v02.json
 ./build/rrsk init --store /tmp/rrsk_demo.json
 ./build/rrsk create-space --store /tmp/rrsk_demo.json --space espaco_a \
   --method investigacao_manual --elaborated-by pesquisa --authorized-by curadoria \

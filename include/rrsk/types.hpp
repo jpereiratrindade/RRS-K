@@ -91,6 +91,28 @@ struct OriginContribution {
     [[nodiscard]] friend auto operator<=>(const OriginContribution&, const OriginContribution&) = default;
 };
 
+inline constexpr std::string_view kStoreFormatV1 = "rrsk-store/0.1";
+inline constexpr std::string_view kStoreFormatV2 = "rrsk-store/0.2";
+
+enum class DigestScheme {
+    V1_SequenceBound,
+    V2_Intrinsic,
+};
+
+[[nodiscard]] constexpr std::string_view to_string(DigestScheme scheme) noexcept {
+    switch (scheme) {
+        case DigestScheme::V1_SequenceBound: return "rrsk-digest/0.1";
+        case DigestScheme::V2_Intrinsic: return "rrsk-digest/0.2";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] constexpr std::optional<DigestScheme> parse_digest_scheme(std::string_view s) noexcept {
+    if (s == "rrsk-digest/0.1") return DigestScheme::V1_SequenceBound;
+    if (s == "rrsk-digest/0.2") return DigestScheme::V2_Intrinsic;
+    return std::nullopt;
+}
+
 /// Validates non-empty printable ASCII identifiers without whitespace [0x21..0x7E].
 [[nodiscard]] constexpr bool is_valid_identifier(std::string_view s) noexcept {
     if (s.empty()) {

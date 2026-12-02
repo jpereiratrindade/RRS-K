@@ -4,6 +4,7 @@
 #include "rrsk/json.hpp"
 #include "rrsk/kernel.hpp"
 #include "rrsk/mcp.hpp"
+#include "rrsk/migration.hpp"
 #include "rrsk/persistence.hpp"
 #include "rrsk/rest.hpp"
 
@@ -113,7 +114,7 @@ struct ParsedArgs {
 
 void print_help() {
     std::cout <<
-R"(rrsk 0.2.0 — RRS-K Representation Kernel CLI (contract rrsk/0.1)
+R"(rrsk 0.2.1 — RRS-K Representation Kernel CLI (contract rrsk/0.1)
 
 Usage:
   rrsk version | help
@@ -125,6 +126,10 @@ Usage:
   rrsk trace-provenance --store <path> --state <state_id> --resource <resource_id>
   rrsk project-constituent --store <path> --composed-state <state_id> --origin-space <space_id>
   rrsk verify --store <path>
+  rrsk migrations --store <path>
+  rrsk migrate-store --input <old_store.json> --output <new_store.json>
+                     --elaborated-by <str> --authorized-by <str> --timestamp <str>
+                     [--method <str>] [--rationale <str>]
   rrsk export-bundle --store <path> --space <space_id> --output <bundle.json>
   rrsk import-bundle --store <path> --input <bundle.json>
   rrsk mcp --store <path>
@@ -226,7 +231,44 @@ int main(int argc, char* argv[]) {
         return 0;
     }
     if (args.command == "version") {
-        std::cout << "rrsk 0.2.0 (contract " << contract::kContractVersion << ")\n";
+        std::cout << "rrsk 0.2.1 (contract " << contract::kContractVersion << ")\n";
+        return 0;
+    }
+
+    if (args.command == "migrate-store") {
+        const auto in_opt = args.get_one("input");
+        const auto out_opt = args.get_one("output");
+        if (!in_opt || !out_opt) {
+            std::cerr << "migrate-store requires '--input <old.json>' and '--output <new.json>'\n";
+            return 2;
+        }
+        Provenance p;
+        p.method = args.get_one("method").value_or("rrsk_store_migration_v1_to_v2");
+        p.elaborated_by = args.get_one("elaborated-by").value_or("");
+        p.authorized_by = args.get_one("authorized-by").value_or("");
+        p.rationale_ref = args.get_one("rationale").value_or("");
+        p.timestamp = args.get_one("timestamp").value_or("");
+
+        auto res = migrate_store_file(MigrationOptions{*in_opt, *out_opt, std::move(p)});
+        if (!res) {
+            std::cerr << std::format("Migration error [{}]: {}\n",
+                                     to_string(res.error().code), res.error().message);
+            return 1;
+        }
+        json::Object out;
+        out.emplace("contract", std::string(contract::kContractVersion));
+        out.emplace("digest_scheme", std::string(to_string(res->migrated_state.digest_scheme)));
+        out.emplace("from_digest_scheme", std::string(to_string(res->record.from_digest_scheme)));
+        out.emplace("from_format", res->record.from_format);
+        out.emplace("migration_id", res->record.migration_id);
+        out.emplace("ok", true);
+        out.emplace("output", *out_opt);
+        out.emplace("record_digest", res->record.record_digest);
+        out.emplace("source_store_sha256", res->record.source_store_sha256);
+        out.emplace("states_migrated", static_cast<std::int64_t>(res->states_migrated));
+        out.emplace("store_format", res->migrated_state.store_format);
+        out.emplace("transitions_preserved", static_cast<std::int64_t>(res->transitions_preserved));
+        std::cout << json::dump(json::Value{std::move(out)}, true, 2) << "\n";
         return 0;
     }
 
@@ -326,7 +368,9 @@ int main(int argc, char* argv[]) {
 
         json::Object out;
         out.emplace("contract", std::string(contract::kContractVersion));
+        out.emplace("digest_scheme", std::string(to_string(ks->digest_scheme)));
         out.emplace("invariants", to_json(inv_report));
+        out.emplace("migrations_count", static_cast<std::int64_t>(ks->migrations.size()));
         out.emplace("ok", inv_report.ok() && replay.has_value() && *replay);
         if (replay.has_value()) {
             out.emplace("replay_ok", *replay);
@@ -335,8 +379,20 @@ int main(int argc, char* argv[]) {
             out.emplace("replay_ok", false);
             out.emplace("replay_error", replay.error().message);
         }
+        out.emplace("store_format", ks->store_format);
+        out.emplace(
+            "verification_scope",
+            "Cryptographic and structural consistency verified; external historical authenticity and institutional authorization depend on external custody/governance.");
         std::cout << json::dump(json::Value{std::move(out)}, true, 2) << "\n";
         return (inv_report.ok() && replay.has_value() && *replay) ? 0 : 1;
+    }
+
+    if (args.command == "migrations") {
+        json::Object req;
+        req.emplace("contract", std::string(contract::kContractVersion));
+        req.emplace("op", "list_migrations");
+        req.emplace("params", json::Object{});
+        return run_contract_and_save(store_path, json::Value{std::move(req)});
     }
 
     if (args.command == "export-bundle") {

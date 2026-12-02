@@ -529,7 +529,10 @@ std::expected<TransitionRecord, std::string> transition_record_from_json(const j
     return tr;
 }
 
-json::Value canonical_state_payload(const RepresentationState& state) {
+json::Value canonical_state_payload(
+    const RepresentationState& state,
+    DigestScheme scheme,
+    std::optional<std::uint64_t> sequence_override) {
     json::Object origins_obj;
     for (const auto& [rid, vec] : state.origins) {
         json::Array arr;
@@ -556,22 +559,31 @@ json::Value canonical_state_payload(const RepresentationState& state) {
     obj.emplace("space_id", state.space_id);
     obj.emplace("state_id", state.state_id);
 
-    // Intrinsic transition payload omits host-store global `sequence` so state_digest
-    // remains invariant when a space is exported and imported into another store.
-    json::Object tr_intrinsic;
-    tr_intrinsic.emplace("affected_resource_id", optional_string_json(state.transition.affected_resource_id));
-    tr_intrinsic.emplace("operation", state.transition.operation);
-    tr_intrinsic.emplace("parameters", state.transition.parameters);
-    tr_intrinsic.emplace("parent_state_ids", string_vector_to_json(state.transition.parent_state_ids));
-    tr_intrinsic.emplace("provenance", to_json(state.transition.provenance));
-    tr_intrinsic.emplace("resulting_state_id", state.transition.resulting_state_id);
-    tr_intrinsic.emplace("space_id", state.transition.space_id);
-    obj.emplace("transition", json::Value{std::move(tr_intrinsic)});
+    if (scheme == DigestScheme::V1_SequenceBound) {
+        TransitionRecord tr_v1 = state.transition;
+        if (sequence_override.has_value()) {
+            tr_v1.sequence = *sequence_override;
+        }
+        obj.emplace("transition", to_json(tr_v1));
+    } else {
+        json::Object tr_intrinsic;
+        tr_intrinsic.emplace("affected_resource_id", optional_string_json(state.transition.affected_resource_id));
+        tr_intrinsic.emplace("operation", state.transition.operation);
+        tr_intrinsic.emplace("parameters", state.transition.parameters);
+        tr_intrinsic.emplace("parent_state_ids", string_vector_to_json(state.transition.parent_state_ids));
+        tr_intrinsic.emplace("provenance", to_json(state.transition.provenance));
+        tr_intrinsic.emplace("resulting_state_id", state.transition.resulting_state_id);
+        tr_intrinsic.emplace("space_id", state.transition.space_id);
+        obj.emplace("transition", json::Value{std::move(tr_intrinsic)});
+    }
     return json::Value{std::move(obj)};
 }
 
-std::string compute_state_digest(const RepresentationState& state) {
-    return sha256_hex(json::dump(canonical_state_payload(state), false));
+std::string compute_state_digest(
+    const RepresentationState& state,
+    DigestScheme scheme,
+    std::optional<std::uint64_t> sequence_override) {
+    return sha256_hex(json::dump(canonical_state_payload(state, scheme, sequence_override), false));
 }
 
 json::Value to_json(const RepresentationState& state) {
@@ -676,6 +688,114 @@ std::expected<SpaceRecord, std::string> space_record_from_json(const json::Value
     return sp;
 }
 
+namespace {
+
+[[nodiscard]] json::Value canonical_migration_header_payload(const MigrationRecord& mr) {
+    json::Object obj;
+    obj.emplace("from_digest_scheme", std::string(to_string(mr.from_digest_scheme)));
+    obj.emplace("from_format", mr.from_format);
+    obj.emplace("migration_id", mr.migration_id);
+    obj.emplace("provenance", to_json(mr.provenance));
+    obj.emplace("source_store_locator", mr.source_store_locator);
+    obj.emplace("source_store_sha256", mr.source_store_sha256);
+    obj.emplace("source_transitions_sha256", optional_string_json(mr.source_transitions_sha256));
+    obj.emplace("to_digest_scheme", std::string(to_string(mr.to_digest_scheme)));
+    obj.emplace("to_format", mr.to_format);
+    return json::Value{std::move(obj)};
+}
+
+}  // namespace
+
+std::string compute_migration_header_digest(const MigrationRecord& mr) {
+    return sha256_hex(json::dump(canonical_migration_header_payload(mr), false));
+}
+
+json::Value to_json(const StateDigestCorrespondence& corr) {
+    json::Object obj;
+    obj.emplace("from_digest", corr.from_digest);
+    obj.emplace("from_digest_scheme", std::string(to_string(corr.from_digest_scheme)));
+    obj.emplace("original_sequence", u64_to_json(corr.original_sequence));
+    obj.emplace("state_id", corr.state_id);
+    obj.emplace("to_digest", corr.to_digest);
+    obj.emplace("to_digest_scheme", std::string(to_string(corr.to_digest_scheme)));
+    return json::Value{std::move(obj)};
+}
+
+std::expected<StateDigestCorrespondence, std::string> state_digest_correspondence_from_json(
+    const json::Value& v) {
+    const auto* obj = v.as_object();
+    if (!obj) return std::unexpected("StateDigestCorrespondence must be a JSON object");
+    StateDigestCorrespondence c;
+    if (auto r = required_string(*obj, "state_id"); !r) return std::unexpected(r.error()); else c.state_id = std::move(*r);
+    if (auto r = required_u64(*obj, "original_sequence"); !r) return std::unexpected(r.error()); else c.original_sequence = *r;
+    if (auto r = required_string(*obj, "from_digest_scheme"); !r) return std::unexpected(r.error()); else {
+        auto ds = parse_digest_scheme(*r);
+        if (!ds) return std::unexpected(std::format("Invalid from_digest_scheme '{}'", *r));
+        c.from_digest_scheme = *ds;
+    }
+    if (auto r = required_string(*obj, "from_digest"); !r) return std::unexpected(r.error()); else c.from_digest = std::move(*r);
+    if (auto r = required_string(*obj, "to_digest_scheme"); !r) return std::unexpected(r.error()); else {
+        auto ds = parse_digest_scheme(*r);
+        if (!ds) return std::unexpected(std::format("Invalid to_digest_scheme '{}'", *r));
+        c.to_digest_scheme = *ds;
+    }
+    if (auto r = required_string(*obj, "to_digest"); !r) return std::unexpected(r.error()); else c.to_digest = std::move(*r);
+    return c;
+}
+
+json::Value to_json(const MigrationRecord& mr) {
+    json::Array corrs;
+    corrs.reserve(mr.state_correspondences.size());
+    for (const auto& c : mr.state_correspondences) {
+        corrs.push_back(to_json(c));
+    }
+    auto obj = canonical_migration_header_payload(mr);
+    auto* m = obj.as_object();
+    m->emplace("record_digest", mr.record_digest);
+    m->emplace("state_correspondences", json::Value{std::move(corrs)});
+    return obj;
+}
+
+std::expected<MigrationRecord, std::string> migration_record_from_json(const json::Value& v) {
+    const auto* obj = v.as_object();
+    if (!obj) return std::unexpected("MigrationRecord must be a JSON object");
+    MigrationRecord mr;
+    if (auto r = required_string(*obj, "migration_id"); !r) return std::unexpected(r.error()); else mr.migration_id = std::move(*r);
+    if (auto r = required_string(*obj, "from_format"); !r) return std::unexpected(r.error()); else mr.from_format = std::move(*r);
+    if (auto r = required_string(*obj, "to_format"); !r) return std::unexpected(r.error()); else mr.to_format = std::move(*r);
+    if (auto r = required_string(*obj, "from_digest_scheme"); !r) return std::unexpected(r.error()); else {
+        auto ds = parse_digest_scheme(*r);
+        if (!ds) return std::unexpected(std::format("Invalid from_digest_scheme '{}'", *r));
+        mr.from_digest_scheme = *ds;
+    }
+    if (auto r = required_string(*obj, "to_digest_scheme"); !r) return std::unexpected(r.error()); else {
+        auto ds = parse_digest_scheme(*r);
+        if (!ds) return std::unexpected(std::format("Invalid to_digest_scheme '{}'", *r));
+        mr.to_digest_scheme = *ds;
+    }
+    if (auto r = required_string(*obj, "source_store_sha256"); !r) return std::unexpected(r.error()); else mr.source_store_sha256 = std::move(*r);
+    if (auto r = optional_string(*obj, "source_transitions_sha256"); !r) return std::unexpected(r.error()); else mr.source_transitions_sha256 = std::move(*r);
+    if (auto r = required_string(*obj, "source_store_locator"); !r) return std::unexpected(r.error()); else mr.source_store_locator = std::move(*r);
+    if (auto r = required_string(*obj, "record_digest"); !r) return std::unexpected(r.error()); else mr.record_digest = std::move(*r);
+    if (const auto it = obj->find("provenance"); it == obj->end()) {
+        return std::unexpected("MigrationRecord missing provenance");
+    } else if (auto r = provenance_from_json(it->second); !r) {
+        return std::unexpected(r.error());
+    } else {
+        mr.provenance = std::move(*r);
+    }
+    if (const auto it = obj->find("state_correspondences"); it == obj->end() || !it->second.is_array()) {
+        return std::unexpected("MigrationRecord missing state_correspondences array");
+    } else {
+        for (const auto& item : *it->second.as_array()) {
+            auto c = state_digest_correspondence_from_json(item);
+            if (!c) return std::unexpected(c.error());
+            mr.state_correspondences.push_back(std::move(*c));
+        }
+    }
+    return mr;
+}
+
 json::Value to_json(const KernelState& state) {
     json::Object spaces_obj;
     for (const auto& [sid, sp] : state.spaces) {
@@ -694,7 +814,22 @@ json::Value to_json(const KernelState& state) {
     }
 
     json::Object root;
-    root.emplace("format", "rrsk-store/0.1");
+    root.emplace("format", state.store_format);
+    if (state.store_format == kStoreFormatV2) {
+        root.emplace("digest_scheme", std::string(to_string(state.digest_scheme)));
+        json::Array migs;
+        migs.reserve(state.migrations.size());
+        for (const auto& mr : state.migrations) {
+            migs.push_back(to_json(mr));
+        }
+        root.emplace("migrations", json::Value{std::move(migs)});
+    } else if (!state.migrations.empty()) {
+        json::Array migs;
+        for (const auto& mr : state.migrations) {
+            migs.push_back(to_json(mr));
+        }
+        root.emplace("migrations", json::Value{std::move(migs)});
+    }
     root.emplace("next_transition_seq", u64_to_json(state.next_transition_seq));
     root.emplace("spaces", json::Value{std::move(spaces_obj)});
     root.emplace("states", json::Value{std::move(states_obj)});
@@ -705,13 +840,17 @@ json::Value to_json(const KernelState& state) {
 std::expected<KernelState, std::string> kernel_state_from_json(const json::Value& v) {
     const auto* obj = v.as_object();
     if (!obj) return std::unexpected("KernelState store must be a JSON object");
-    if (auto fmt = required_string(*obj, "format"); !fmt) {
+    auto fmt = required_string(*obj, "format");
+    if (!fmt) {
         return std::unexpected(fmt.error());
-    } else if (*fmt != "rrsk-store/0.1") {
+    }
+    if (*fmt != kStoreFormatV1 && *fmt != kStoreFormatV2) {
         return std::unexpected(std::format("Unsupported store format '{}'", *fmt));
     }
 
     KernelState ks;
+    ks.store_format = *fmt;
+
     if (auto r = required_u64(*obj, "next_transition_seq"); !r) return std::unexpected(r.error()); else ks.next_transition_seq = *r;
 
     if (const auto it = obj->find("spaces"); it == obj->end() || !it->second.is_object()) {
@@ -741,6 +880,63 @@ std::expected<KernelState, std::string> kernel_state_from_json(const json::Value
             auto tr = transition_record_from_json(tr_val);
             if (!tr) return std::unexpected(tr.error());
             ks.transition_log.push_back(std::move(*tr));
+        }
+    }
+
+    if (const auto mit = obj->find("migrations"); mit != obj->end()) {
+        if (!mit->second.is_array()) {
+            return std::unexpected("KernelState 'migrations' must be an array");
+        }
+        for (const auto& mval : *mit->second.as_array()) {
+            auto mr = migration_record_from_json(mval);
+            if (!mr) return std::unexpected(mr.error());
+            ks.migrations.push_back(std::move(*mr));
+        }
+    }
+
+    if (const auto ds_it = obj->find("digest_scheme"); ds_it != obj->end()) {
+        const auto ds_str = ds_it->second.as_string();
+        if (!ds_str) {
+            return std::unexpected("KernelState 'digest_scheme' must be a string");
+        }
+        const auto parsed_ds = parse_digest_scheme(*ds_str);
+        if (!parsed_ds) {
+            return std::unexpected(std::format("Unsupported digest_scheme '{}'", *ds_str));
+        }
+        ks.digest_scheme = *parsed_ds;
+    } else if (ks.store_format == kStoreFormatV2) {
+        return std::unexpected("Store format 'rrsk-store/0.2' requires explicit 'digest_scheme'");
+    } else {
+        // Legacy/transitional 'rrsk-store/0.1' without explicit digest_scheme:
+        // Classify deterministically across V1_SequenceBound vs V2_Intrinsic, rejecting mixed schemes.
+        std::size_t v1_matches = 0;
+        std::size_t v2_matches = 0;
+        std::size_t total = 0;
+        for (const auto& [_, st_ptr] : ks.states) {
+            if (!st_ptr) continue;
+            ++total;
+            if (compute_state_digest(*st_ptr, DigestScheme::V1_SequenceBound) == st_ptr->state_digest) {
+                ++v1_matches;
+            }
+            if (compute_state_digest(*st_ptr, DigestScheme::V2_Intrinsic) == st_ptr->state_digest) {
+                ++v2_matches;
+            }
+        }
+        if (total == 0) {
+            ks.digest_scheme = DigestScheme::V2_Intrinsic;
+        } else if (v1_matches == total && v2_matches < total) {
+            ks.digest_scheme = DigestScheme::V1_SequenceBound;
+        } else if (v2_matches == total && v1_matches < total) {
+            ks.digest_scheme = DigestScheme::V2_Intrinsic;
+        } else if (v1_matches == total && v2_matches == total) {
+            ks.digest_scheme = DigestScheme::V2_Intrinsic;
+        } else if (v1_matches > 0 && v2_matches > 0) {
+            ks.has_inconsistent_digest_scheme = true;
+            ks.digest_scheme =
+                (v1_matches >= v2_matches) ? DigestScheme::V1_SequenceBound : DigestScheme::V2_Intrinsic;
+        } else {
+            ks.digest_scheme =
+                (v1_matches > v2_matches) ? DigestScheme::V1_SequenceBound : DigestScheme::V2_Intrinsic;
         }
     }
 

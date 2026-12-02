@@ -4,6 +4,7 @@
 #include "rrsk/json.hpp"
 #include "rrsk/kernel.hpp"
 #include "rrsk/mcp.hpp"
+#include "rrsk/migration.hpp"
 #include "rrsk/persistence.hpp"
 #include "rrsk/rest.hpp"
 #include "rrsk/sha256.hpp"
@@ -442,8 +443,8 @@ void test_mcp_protocol() {
     check(create_resp.find("result")->find("isError")->as_bool() == false, "MCP create_space must succeed");
 
     const auto list_res = json::parse(*srv.handle_message(R"({"jsonrpc":"2.0","id":2,"method":"resources/list"})")).value();
-    check(list_res.find("result")->find("resources")->as_array()->size() == 3,
-          "MCP resources/list must list 3 resources for mcp_sp");
+    check(list_res.find("result")->find("resources")->as_array()->size() == 4,
+          "MCP resources/list must list 4 resources (3 for mcp_sp + rrsk://migrations)");
 
     const auto read_res = json::parse(*srv.handle_message(
         R"({"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"rrsk://spaces/mcp_sp/trajectory"}})"))
@@ -499,6 +500,119 @@ void test_rest_router_and_live_http() {
     std::filesystem::remove(ndjson, ec);
 }
 
+void test_legacy_v010_fixture_read_and_migration() {
+    const auto fixtures = std::filesystem::path(RRSK_FIXTURES_DIR);
+    const auto legacy_path = fixtures / "legacy_v010_store.json";
+    check(std::filesystem::exists(legacy_path), "Frozen legacy_v010_store.json fixture missing");
+
+    const auto loaded = load_store(legacy_path);
+    check(loaded.has_value(), "Frozen v0.1.0 fixture must load cleanly");
+    check(loaded->store_format == kStoreFormatV1, "Fixture format must be rrsk-store/0.1");
+    check(loaded->digest_scheme == DigestScheme::V1_SequenceBound,
+          "Frozen v0.1.0 fixture must resolve to rrsk-digest/0.1");
+    check(verify_invariants(*loaded).ok(), "Frozen v0.1.0 fixture must pass all 9 invariants");
+    check(Kernel::verify_replay_predictability(*loaded).value_or(false),
+          "Frozen v0.1.0 fixture must pass V1 deterministic replay");
+
+    // Guard against silent mutation or bundle export on legacy store
+    const auto mut_res = contract::execute_json(
+        *loaded,
+        json::parse(R"({"contract":"rrsk/0.1","op":"create_space","params":{"space_id":"nope","provenance":{"method":"x","elaborated_by":"a","authorized_by":"b","timestamp":"t"}}})").value());
+    check(!mut_res.ok && mut_res.response.find("error")->find("code")->as_string() == "MIGRATION_REQUIRED",
+          "Mutating legacy rrsk-store/0.1 must fail with MIGRATION_REQUIRED");
+
+    const auto exp_res = export_space_bundle(*loaded, "leg_a");
+    check(!exp_res.has_value() && exp_res.error().code == KernelErrorCode::MigrationRequired,
+          "Exporting SpaceBundle from legacy rrsk-store/0.1 must fail with MigrationRequired");
+
+    // Migrate to temp output file (never overwriting input)
+    const auto out_dir = std::filesystem::temp_directory_path() / "rrsk_legacy_mig_test";
+    std::error_code ec;
+    std::filesystem::remove_all(out_dir, ec);
+    std::filesystem::create_directories(out_dir, ec);
+    const auto out_path = out_dir / "migrated.json";
+
+    const auto mig = migrate_store_file(MigrationOptions{
+        legacy_path,
+        out_path,
+        Provenance{{}, "rrsk_store_migration_v1_to_v2", "test_user", "test_auth", "regression", "2026-12-01T23:50:00Z", {}}});
+    check(mig.has_value(), "Explicit migration of v0.1.0 fixture must succeed");
+    check(mig->record.state_correspondences.size() == loaded->states.size(),
+          "Migration must record correspondences for all states");
+
+    // Export leg_b alone (interleaved original_sequence 2, 4, 6) and import into a store with shifted sequences
+    const auto bundle_b = export_space_bundle(mig->migrated_state, "leg_b").value();
+    check(bundle_b.payload.migrations.size() == 1 &&
+              bundle_b.payload.migrations[0].state_correspondences.size() == 3,
+          "Bundle for leg_b must preserve its 3 scoped migration correspondences");
+
+    KernelState dest;
+    dest = must_apply(dest, CreateSpaceOp{"pre_space", {}, prov({})});
+    dest = must_apply(dest, RegisterMaterialityOp{"pre_space", "m_pre", "doc", "urn:pre", sha256_hex("pre"), {}, prov({})});
+    const auto imp = import_space_bundle(dest, bundle_b);
+    check(imp.has_value(), "Importing migrated leg_b bundle into shifted-sequence store must succeed");
+    check(verify_invariants(imp->state).ok(),
+          "Imported migration correspondences must verify under original_sequence despite shifted host sequence");
+
+    // Tampered legacy fixture copy must fail load_store with InvariantViolation
+    {
+        const auto bad_legacy = out_dir / "bad_legacy.json";
+        std::ifstream in(legacy_path, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        auto raw = ss.str();
+        const auto pos = raw.find("urn:leg:a1");
+        check(pos != std::string::npos, "Expected locator in legacy fixture");
+        raw.replace(pos, 10, "urn:leg:XX");
+        std::ofstream out(bad_legacy, std::ios::binary);
+        out << raw;
+        out.close();
+        const auto bad_load = load_store(bad_legacy);
+        check(!bad_load.has_value() && bad_load.error().code == KernelErrorCode::InvariantViolation,
+              "Tampered legacy v0.1.0 store must be rejected");
+    }
+
+    std::filesystem::remove_all(out_dir, ec);
+}
+
+void test_transitional_v020_fixture_and_mixed_rejection() {
+    const auto fixtures = std::filesystem::path(RRSK_FIXTURES_DIR);
+    const auto trans_path = fixtures / "transitional_v020_store.json";
+    const auto mixed_path = fixtures / "inconsistent_mixed_v01_store.json";
+    check(std::filesystem::exists(trans_path), "Frozen transitional_v020_store.json fixture missing");
+    check(std::filesystem::exists(mixed_path), "Frozen inconsistent_mixed_v01_store.json fixture missing");
+
+    const auto loaded_trans = load_store(trans_path);
+    check(loaded_trans.has_value(), "Frozen v0.2.0 transitional store must load cleanly");
+    check(loaded_trans->store_format == kStoreFormatV1, "Transitional store format is rrsk-store/0.1");
+    check(loaded_trans->digest_scheme == DigestScheme::V2_Intrinsic,
+          "Transitional v0.2.0 store must resolve to rrsk-digest/0.2");
+    check(verify_invariants(*loaded_trans).ok(), "Transitional store must pass invariants");
+    check(Kernel::verify_replay_predictability(*loaded_trans).value_or(false),
+          "Transitional store must pass V2 deterministic replay");
+
+    // Mixed V1 + V2 states in rrsk-store/0.1 must be strictly rejected
+    const auto loaded_mixed = load_store(mixed_path);
+    check(!loaded_mixed.has_value() && loaded_mixed.error().code == KernelErrorCode::InvariantViolation,
+          "Inconsistent mix of V1 and V2 state digests in rrsk-store/0.1 must be rejected");
+
+    // Explicit migration of transitional v0.2.0 store to explicit rrsk-store/0.2
+    const auto out_dir = std::filesystem::temp_directory_path() / "rrsk_trans_mig_test";
+    std::error_code ec;
+    std::filesystem::remove_all(out_dir, ec);
+    std::filesystem::create_directories(out_dir, ec);
+    const auto out_path = out_dir / "migrated_trans.json";
+
+    const auto mig = migrate_store_file(MigrationOptions{
+        trans_path,
+        out_path,
+        Provenance{{}, "rrsk_store_migration_v1_to_v2", "test_user", "test_auth", "transitional_upgrade", "2026-12-01T23:51:00Z", {}}});
+    check(mig.has_value() && mig->migrated_state.store_format == kStoreFormatV2,
+          "Transitional store migration to rrsk-store/0.2 must succeed");
+
+    std::filesystem::remove_all(out_dir, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -522,6 +636,8 @@ int main() {
         {"space_bundle_autonomy_and_portability", test_space_bundle_autonomy_and_portability},
         {"mcp_protocol", test_mcp_protocol},
         {"rest_router_and_live_http", test_rest_router_and_live_http},
+        {"legacy_v010_fixture_read_and_migration", test_legacy_v010_fixture_read_and_migration},
+        {"transitional_v020_fixture_and_mixed_rejection", test_transitional_v020_fixture_and_mixed_rejection},
     };
 
     int failures = 0;

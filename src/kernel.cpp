@@ -154,7 +154,7 @@ template <typename MapT>
     tr.provenance = prov;
 
     next_rep.transition = tr;
-    next_rep.state_digest = compute_state_digest(next_rep);
+    next_rep.state_digest = compute_state_digest(next_rep, current.digest_scheme);
 
     KernelState next_ks = current;
     next_ks.next_transition_seq = current.next_transition_seq + 1;
@@ -788,6 +788,8 @@ std::expected<std::vector<ResourceId>, KernelError> Kernel::project_constituent(
 
 std::expected<bool, KernelError> Kernel::verify_replay_predictability(const KernelState& state) {
     KernelState replayed;
+    replayed.store_format = state.store_format;
+    replayed.digest_scheme = state.digest_scheme;
     for (const auto& tr : state.transition_log) {
         auto op = operation_from_json(tr.operation, tr.parameters);
         if (!op) {

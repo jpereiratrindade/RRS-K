@@ -78,7 +78,7 @@ Todas as interfaces de consumo delegam diretamente para `rrsk::contract::execute
 
 ## 6. Autonomia e Portabilidade Individual de Espaços (`rrsk-space-bundle/0.1`)
 
-O `state_digest` de cada `RepresentationState` é calculado sobre o payload intrínseco do espaço (excluindo o `sequence` global do store hospedeiro). Isso permite exportar qualquer espaço com seu fechamento causal transitivo em um `SpaceBundle` autônomo (`export_space_bundle`), verificar sua integridade e reexecução determinística (`verify_space_bundle`) e importá-lo atomicamente em outro store independente (`import_space_bundle`) preservando idênticos digests SHA-256.
+Em acervos `rrsk-store/0.2` (`rrsk-digest/0.2`), o `state_digest` de cada `RepresentationState` é calculado sobre o payload intrínseco do espaço (excluindo o `sequence` global do store hospedeiro). Isso permite exportar qualquer espaço com seu fechamento causal transitivo em um `SpaceBundle` autônomo (`export_space_bundle`), verificar sua integridade, reexecução determinística e eventuais provas de migração (`verify_space_bundle`) e importá-lo atomicamente em outro store independente (`import_space_bundle`) preservando idênticos digests SHA-256. Para compatibilidade e migração explícita de acervos legados `rrsk-store/0.1`, consulte [docs/migracao-e-continuidade.md](migracao-e-continuidade.md).
 
 ## 7. Nota sobre Verificação Técnica vs. Avaliação Experimental
 

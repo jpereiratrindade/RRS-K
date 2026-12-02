@@ -85,6 +85,14 @@ namespace {
 
 std::expected<SpaceBundle, KernelError> export_space_bundle(
     const KernelState& state, const SpaceId& space_id) {
+    if (state.store_format != kStoreFormatV2 || state.digest_scheme != DigestScheme::V2_Intrinsic) {
+        return std::unexpected(KernelError{
+            KernelErrorCode::MigrationRequired,
+            std::format("Cannot export portable SpaceBundle from store format '{}' ({}); run explicit 'rrsk migrate-store' first",
+                        state.store_format, to_string(state.digest_scheme)),
+            space_id});
+    }
+
     const auto head_res = Kernel::get_head_state(state, space_id);
     if (!head_res) {
         return std::unexpected(head_res.error());
@@ -177,6 +185,21 @@ std::expected<SpaceBundle, KernelError> export_space_bundle(
         payload = std::move(outcome->state);
     }
 
+    // Scope and preserve verifiable migration proofs for all exported states
+    for (const auto& mr : state.migrations) {
+        std::vector<StateDigestCorrespondence> scoped_corrs;
+        for (const auto& corr : mr.state_correspondences) {
+            if (payload.states.contains(corr.state_id)) {
+                scoped_corrs.push_back(corr);
+            }
+        }
+        if (!scoped_corrs.empty()) {
+            MigrationRecord scoped = mr;
+            scoped.state_correspondences = std::move(scoped_corrs);
+            payload.migrations.push_back(std::move(scoped));
+        }
+    }
+
     SpaceBundle bundle;
     bundle.format = std::string(kBundleFormat);
     bundle.root_space_id = space_id;
@@ -211,6 +234,13 @@ std::expected<void, KernelError> verify_space_bundle(const SpaceBundle& bundle) 
     if (!head) {
         return std::unexpected(head.error());
     }
+    if (bundle.payload.store_format != kStoreFormatV2 ||
+        bundle.payload.digest_scheme != DigestScheme::V2_Intrinsic) {
+        return std::unexpected(KernelError{
+            KernelErrorCode::InvariantViolation,
+            "SpaceBundle payload must use rrsk-store/0.2 and rrsk-digest/0.2",
+            bundle.root_space_id});
+    }
     if ((*head)->state_id != bundle.exported_head_state_id) {
         return std::unexpected(KernelError{
             KernelErrorCode::InvariantViolation,
@@ -237,6 +267,13 @@ std::expected<void, KernelError> verify_space_bundle(const SpaceBundle& bundle) 
 
 std::expected<ImportBundleOutcome, KernelError> import_space_bundle(
     const KernelState& target, const SpaceBundle& bundle) {
+    if (target.store_format != kStoreFormatV2 || target.digest_scheme != DigestScheme::V2_Intrinsic) {
+        return std::unexpected(KernelError{
+            KernelErrorCode::MigrationRequired,
+            std::format("Cannot import SpaceBundle into legacy store format '{}' ({}); run explicit 'rrsk migrate-store' first",
+                        target.store_format, to_string(target.digest_scheme)),
+            bundle.root_space_id});
+    }
     if (auto ok = verify_space_bundle(bundle); !ok) {
         return std::unexpected(ok.error());
     }
@@ -291,6 +328,44 @@ std::expected<ImportBundleOutcome, KernelError> import_space_bundle(
         }
         working = std::move(outcome->state);
         ++applied;
+    }
+
+    // Merge portable migration proof records into target store
+    for (const auto& incoming_mr : bundle.payload.migrations) {
+        const auto existing_it = std::ranges::find_if(working.migrations, [&](const MigrationRecord& m) {
+            return m.migration_id == incoming_mr.migration_id;
+        });
+        if (existing_it == working.migrations.end()) {
+            working.migrations.push_back(incoming_mr);
+        } else {
+            if (existing_it->record_digest != incoming_mr.record_digest ||
+                existing_it->source_store_sha256 != incoming_mr.source_store_sha256 ||
+                existing_it->from_format != incoming_mr.from_format ||
+                existing_it->to_format != incoming_mr.to_format ||
+                existing_it->provenance != incoming_mr.provenance) {
+                return std::unexpected(KernelError{
+                    KernelErrorCode::CompositionConflict,
+                    std::format("Conflicting MigrationRecord header for '{}'", incoming_mr.migration_id),
+                    incoming_mr.migration_id});
+            }
+            for (const auto& inc_corr : incoming_mr.state_correspondences) {
+                const auto cit = std::ranges::find_if(
+                    existing_it->state_correspondences,
+                    [&](const StateDigestCorrespondence& c) { return c.state_id == inc_corr.state_id; });
+                if (cit == existing_it->state_correspondences.end()) {
+                    existing_it->state_correspondences.push_back(inc_corr);
+                } else if (!(*cit == inc_corr)) {
+                    return std::unexpected(KernelError{
+                        KernelErrorCode::CompositionConflict,
+                        std::format("Conflicting StateDigestCorrespondence for '{}' in migration '{}'",
+                                    inc_corr.state_id, incoming_mr.migration_id),
+                        inc_corr.state_id});
+                }
+            }
+            std::ranges::sort(existing_it->state_correspondences, [](const auto& a, const auto& b) {
+                return a.state_id < b.state_id;
+            });
+        }
     }
 
     const auto inv = verify_invariants(working);

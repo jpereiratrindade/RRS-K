@@ -36,6 +36,7 @@ struct ToolSpec {
         {"rrsk_verify_replay", "verify_replay", "Verify bit-for-bit deterministic replay over transition_log.", {}},
         {"rrsk_export_space_bundle", "export_space_bundle", "Export a self-contained portable SpaceBundle with transitive causal closure.", {"space_id"}},
         {"rrsk_import_space_bundle", "import_space_bundle", "Verify and atomically import a portable SpaceBundle into this store.", {"bundle"}},
+        {"rrsk_list_migrations", "list_migrations", "List format/digest migration records and their cryptographic state correspondences.", {}},
     };
     return catalog;
 }
@@ -258,6 +259,14 @@ std::optional<std::string> McpServer::handle_message(std::string_view json_line)
                 std::format("{} portable bundle", sid),
                 "Self-contained portable SpaceBundle with transitive causal closure");
         }
+        {
+            json::Object mig_res;
+            mig_res.emplace("description", "Auditable format and digest migration records");
+            mig_res.emplace("mimeType", "application/json");
+            mig_res.emplace("name", "Store migration records");
+            mig_res.emplace("uri", "rrsk://migrations");
+            resources.emplace_back(std::move(mig_res));
+        }
         json::Object res;
         res.emplace("resources", json::Value{std::move(resources)});
         return rpc_result(req_id, json::Value{std::move(res)});
@@ -269,6 +278,28 @@ std::optional<std::string> McpServer::handle_message(std::string_view json_line)
             return rpc_error(req_id, -32602, "resources/read requires string 'uri'");
         }
         const std::string uri{*uri_it->second.as_string()};
+        if (uri == "rrsk://migrations") {
+            std::lock_guard lock(mu_);
+            auto ks = load_store(store_path_);
+            if (!ks) {
+                return rpc_error(req_id, -32603, std::format("Failed to load store: {}", ks.error().message));
+            }
+            json::Object req;
+            req.emplace("contract", std::string(contract::kContractVersion));
+            req.emplace("op", "list_migrations");
+            req.emplace("params", json::Object{});
+            const auto outcome = contract::execute_json(*ks, json::Value{std::move(req)});
+            const auto* res_val = outcome.response.find("result");
+            json::Object item;
+            item.emplace("mimeType", "application/json");
+            item.emplace("text", json::dump(res_val ? *res_val : outcome.response, false));
+            item.emplace("uri", uri);
+            json::Array contents;
+            contents.emplace_back(std::move(item));
+            json::Object out;
+            out.emplace("contents", json::Value{std::move(contents)});
+            return rpc_result(req_id, json::Value{std::move(out)});
+        }
         constexpr std::string_view kPrefix = "rrsk://spaces/";
         if (!uri.starts_with(kPrefix)) {
             return rpc_error(req_id, -32602, std::format("Unsupported resource URI '{}'", uri));

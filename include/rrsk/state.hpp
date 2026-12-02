@@ -65,19 +65,69 @@ struct SpaceRecord {
     [[nodiscard]] friend bool operator==(const SpaceRecord&, const SpaceRecord&) = default;
 };
 
-/// Complete kernel state holding all spaces, immutable snapshots, and the ordered transition log.
+/// Cryptographically verifiable correspondence between a legacy digest and a migrated digest.
+struct StateDigestCorrespondence {
+    StateId state_id;
+    std::uint64_t original_sequence = 0;
+    DigestScheme from_digest_scheme = DigestScheme::V1_SequenceBound;
+    std::string from_digest;
+    DigestScheme to_digest_scheme = DigestScheme::V2_Intrinsic;
+    std::string to_digest;
+
+    [[nodiscard]] friend bool operator==(
+        const StateDigestCorrespondence&, const StateDigestCorrespondence&) = default;
+};
+
+/// Auditable migration record stored at store/bundle envelope level (not a knowledge transition).
+struct MigrationRecord {
+    std::string migration_id;
+    std::string from_format;
+    std::string to_format;
+    DigestScheme from_digest_scheme = DigestScheme::V1_SequenceBound;
+    DigestScheme to_digest_scheme = DigestScheme::V2_Intrinsic;
+    std::string source_store_sha256;
+    std::optional<std::string> source_transitions_sha256;
+    std::string source_store_locator;
+    Provenance provenance;
+    std::vector<StateDigestCorrespondence> state_correspondences;
+    std::string record_digest;
+
+    [[nodiscard]] friend bool operator==(const MigrationRecord&, const MigrationRecord&) = default;
+};
+
+/// Complete kernel state holding all spaces, immutable snapshots, transition log, and format metadata.
 struct KernelState {
+    std::string store_format = std::string(kStoreFormatV2);
+    DigestScheme digest_scheme = DigestScheme::V2_Intrinsic;
+    bool has_inconsistent_digest_scheme = false;
     std::uint64_t next_transition_seq = 1;
     std::flat_map<SpaceId, SpaceRecord> spaces;
     std::flat_map<StateId, std::shared_ptr<const RepresentationState>> states;
     std::vector<TransitionRecord> transition_log;
+    std::vector<MigrationRecord> migrations;
 };
 
-/// Builds the canonical JSON payload of a RepresentationState (excluding `state_digest`).
-[[nodiscard]] json::Value canonical_state_payload(const RepresentationState& state);
+/// Builds the canonical JSON payload of a RepresentationState for a given DigestScheme.
+[[nodiscard]] json::Value canonical_state_payload(
+    const RepresentationState& state,
+    DigestScheme scheme = DigestScheme::V2_Intrinsic,
+    std::optional<std::uint64_t> sequence_override = std::nullopt);
 
-/// Computes the deterministic SHA-256 hex digest of a RepresentationState.
-[[nodiscard]] std::string compute_state_digest(const RepresentationState& state);
+/// Computes the deterministic SHA-256 hex digest of a RepresentationState under `scheme`.
+[[nodiscard]] std::string compute_state_digest(
+    const RepresentationState& state,
+    DigestScheme scheme = DigestScheme::V2_Intrinsic,
+    std::optional<std::uint64_t> sequence_override = std::nullopt);
+
+/// Computes the SHA-256 digest of a MigrationRecord's immutable header fields (invariant under bundle scoping).
+[[nodiscard]] std::string compute_migration_header_digest(const MigrationRecord& mr);
+
+[[nodiscard]] json::Value to_json(const StateDigestCorrespondence& corr);
+[[nodiscard]] std::expected<StateDigestCorrespondence, std::string> state_digest_correspondence_from_json(
+    const json::Value& v);
+
+[[nodiscard]] json::Value to_json(const MigrationRecord& mr);
+[[nodiscard]] std::expected<MigrationRecord, std::string> migration_record_from_json(const json::Value& v);
 
 // JSON serialization / deserialization helpers
 [[nodiscard]] json::Value to_json(const Attributes& attrs);

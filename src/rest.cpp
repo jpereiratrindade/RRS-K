@@ -95,7 +95,8 @@ constexpr std::size_t kMaxRequestBodyBytes = 16u * 1024u * 1024u;
         return {404, "Not Found"};
     }
     if (error_code == "SPACE_ALREADY_EXISTS" || error_code == "RESOURCE_ALREADY_EXISTS" ||
-        error_code == "COMPOSITION_CONFLICT" || error_code == "IMMUTABLE_RESOURCE") {
+        error_code == "COMPOSITION_CONFLICT" || error_code == "IMMUTABLE_RESOURCE" ||
+        error_code == "MIGRATION_REQUIRED") {
         return {409, "Conflict"};
     }
     if (error_code == "INVARIANT_VIOLATION") {
@@ -478,6 +479,11 @@ HttpResponse RestRouter::handle(const HttpRequest& req) {
             store_path_, mu_, "project_constituent", std::move(params), 200, "OK");
     }
 
+    // GET /v0.1/migrations
+    if (req.method == "GET" && segs.size() == 2 && segs[1] == "migrations") {
+        return dispatch_contract_op(store_path_, mu_, "list_migrations", {}, 200, "OK");
+    }
+
     // GET /v0.1/verify
     if (req.method == "GET" && segs.size() == 2 && segs[1] == "verify") {
         std::lock_guard lock(mu_);
@@ -503,13 +509,19 @@ HttpResponse RestRouter::handle(const HttpRequest& req) {
 
         json::Object combined;
         combined.emplace("contract", std::string(contract::kContractVersion));
+        combined.emplace("digest_scheme", std::string(to_string(ks->digest_scheme)));
         combined.emplace("invariants", inv_body ? *inv_body : inv_res.response);
+        combined.emplace("migration_records_verified", static_cast<std::int64_t>(ks->migrations.size()));
         combined.emplace("ok", all_ok);
         if (const auto* rep_body = rep_res.response.find("result")) {
             combined.emplace("replay", *rep_body);
         } else {
             combined.emplace("replay", rep_res.response);
         }
+        combined.emplace("store_format", ks->store_format);
+        combined.emplace(
+            "verification_scope",
+            "Cryptographic and structural consistency verified; external historical authenticity and institutional authorization depend on external custody/governance.");
         return json_response(
             all_ok ? 200 : 422, all_ok ? "OK" : "Unprocessable Entity", json::Value{std::move(combined)});
     }

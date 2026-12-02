@@ -204,8 +204,8 @@ int main() {
         require(!notif_resp.has_value(), "MCP notification must not return a response");
 
         const auto tools_resp = rpc(R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})");
-        require(tools_resp.find("result")->find("tools")->as_array()->size() == 18,
-                "MCP tools/list must expose all 18 kernel tools");
+        require(tools_resp.find("result")->find("tools")->as_array()->size() == 19,
+                "MCP tools/list must expose all 19 kernel tools");
 
         const std::string import_call = json::dump(json::Value{json::Object{
             {"id", 3},
@@ -221,8 +221,8 @@ int main() {
                 "MCP rrsk_import_space_bundle must succeed");
 
         const auto res_list = rpc(R"({"jsonrpc":"2.0","id":4,"method":"resources/list"})");
-        require(res_list.find("result")->find("resources")->as_array()->size() == 9,
-                "3 spaces x 3 resource templates must expose 9 MCP resources in Store Delta");
+        require(res_list.find("result")->find("resources")->as_array()->size() == 10,
+                "3 spaces x 3 resource templates + rrsk://migrations must expose 10 MCP resources in Store Delta");
 
         const auto res_read = rpc(R"({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"rrsk://spaces/espaco_gamma_ab"}})");
         require(res_read.find("result")->find("contents")->as_array()->size() == 1,

@@ -125,6 +125,7 @@ enum class KernelErrorCode {
     IOError,
     UnknownOperation,
     UnsupportedContractVersion,
+    MigrationRequired,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(KernelErrorCode code) noexcept {
@@ -146,6 +147,7 @@ enum class KernelErrorCode {
         case KernelErrorCode::IOError: return "IO_ERROR";
         case KernelErrorCode::UnknownOperation: return "UNKNOWN_OPERATION";
         case KernelErrorCode::UnsupportedContractVersion: return "UNSUPPORTED_CONTRACT_VERSION";
+        case KernelErrorCode::MigrationRequired: return "MIGRATION_REQUIRED";
     }
     return "UNKNOWN_ERROR";
 }

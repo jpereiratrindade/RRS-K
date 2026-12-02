@@ -92,6 +92,15 @@ InvariantReport verify_invariants(const KernelState& state) {
         report.violations.push_back(InvariantViolation{inv, stid, rid, std::move(msg)});
     };
 
+    if (state.has_inconsistent_digest_scheme) {
+        record(InvariantId::Integrity, "", "",
+               "Inconsistent mix of rrsk-digest/0.1 and rrsk-digest/0.2 states in store");
+    }
+    if (state.store_format == kStoreFormatV2 && state.digest_scheme != DigestScheme::V2_Intrinsic) {
+        record(InvariantId::Integrity, "", "",
+               "Store format rrsk-store/0.2 requires digest_scheme rrsk-digest/0.2");
+    }
+
     // 1. Validate state map entries and DAG acyclicity
     for (const auto& [stid, s_ptr] : state.states) {
         if (!s_ptr) {
@@ -430,11 +439,12 @@ InvariantReport verify_invariants(const KernelState& state) {
             }
         }
 
-        // Canonical digest check (Integrity)
-        const auto expected_digest = compute_state_digest(s);
+        // Canonical digest check (Integrity) using explicit/resolved DigestScheme
+        const auto expected_digest = compute_state_digest(s, state.digest_scheme);
         if (s.state_digest != expected_digest) {
             record(InvariantId::Integrity, stid, "",
-                   std::format("State digest mismatch: expected {}, got {}", expected_digest, s.state_digest));
+                   std::format("State digest mismatch ({}): expected {}, got {}",
+                               to_string(state.digest_scheme), expected_digest, s.state_digest));
         }
     }
 
@@ -460,6 +470,65 @@ InvariantReport verify_invariants(const KernelState& state) {
             if (s.transition.sequence != tr.sequence || s.transition.operation != tr.operation) {
                 record(InvariantId::Predictability, tr.resulting_state_id, "",
                        "Transition log entry mismatches snapshot transition record");
+            }
+        }
+    }
+
+    // 5. MigrationRecord verification (Continuity, Provenance, Integrity)
+    std::flat_set<std::string> seen_migration_ids;
+    for (const auto& mr : state.migrations) {
+        if (!is_non_empty_text(mr.migration_id)) {
+            record(InvariantId::Provenance, "", "", "MigrationRecord missing migration_id");
+        } else if (!seen_migration_ids.insert(mr.migration_id).second) {
+            record(InvariantId::Integrity, "", mr.migration_id,
+                   std::format("Duplicate migration_id '{}'", mr.migration_id));
+        }
+        if (!is_non_empty_text(mr.source_store_sha256)) {
+            record(InvariantId::Provenance, "", mr.migration_id,
+                   "MigrationRecord missing source_store_sha256");
+        }
+        if (!has_process_provenance(mr.provenance)) {
+            record(InvariantId::Provenance, "", mr.migration_id,
+                   "MigrationRecord missing required process provenance");
+        }
+        const auto expected_mr_digest = compute_migration_header_digest(mr);
+        if (mr.record_digest != expected_mr_digest) {
+            record(InvariantId::Integrity, "", mr.migration_id,
+                   std::format("MigrationRecord header digest mismatch: expected {}, got {}",
+                               expected_mr_digest, mr.record_digest));
+        }
+        std::flat_set<StateId> seen_corr_states;
+        for (const auto& corr : mr.state_correspondences) {
+            if (!seen_corr_states.insert(corr.state_id).second) {
+                record(InvariantId::Integrity, corr.state_id, mr.migration_id,
+                       std::format("Duplicate state correspondence '{}' in migration '{}'",
+                                   corr.state_id, mr.migration_id));
+            }
+            if (corr.original_sequence == 0) {
+                record(InvariantId::Continuity, corr.state_id, mr.migration_id,
+                       "StateDigestCorrespondence original_sequence must be >= 1");
+            }
+            const auto sit = state.states.find(corr.state_id);
+            if (sit == state.states.end() || !sit->second) {
+                record(InvariantId::Recoverability, corr.state_id, mr.migration_id,
+                       std::format("Migration '{}' references missing state '{}'",
+                                   mr.migration_id, corr.state_id));
+                continue;
+            }
+            const auto& s = *sit->second;
+            const auto recomputed_from =
+                compute_state_digest(s, corr.from_digest_scheme, corr.original_sequence);
+            if (recomputed_from != corr.from_digest) {
+                record(InvariantId::Continuity, corr.state_id, mr.migration_id,
+                       std::format("Legacy digest proof failed for '{}' (seq {}): expected {}, got {}",
+                                   corr.state_id, corr.original_sequence, recomputed_from, corr.from_digest));
+            }
+            const auto recomputed_to =
+                compute_state_digest(s, corr.to_digest_scheme, s.transition.sequence);
+            if (recomputed_to != corr.to_digest || corr.to_digest != s.state_digest) {
+                record(InvariantId::Continuity, corr.state_id, mr.migration_id,
+                       std::format("Migrated digest proof failed for '{}': expected {}, got {}",
+                                   corr.state_id, s.state_digest, corr.to_digest));
             }
         }
     }
