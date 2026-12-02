@@ -146,6 +146,16 @@ As operações inválidas não deverão comprometer os estados anteriormente con
 
 A previsibilidade das transformações computacionais não implica previsibilidade do conhecimento descoberto.
 
+### Componibilidade operacional
+
+As operações fundamentais do kernel deverão admitir utilização independente e composição, respeitando suas condições de validade e preservando os invariantes de funcionamento.
+
+O kernel não deverá predeterminar as estratégias de utilização de suas capacidades.
+
+Os espaços de representação deverão possuir continuidade material, independentemente das estratégias utilizadas para sua constituição, transformação e investigação.
+
+A autonomia, a portabilidade e a disponibilização dinâmica dos espaços deverão ser examinadas experimentalmente como possíveis propriedades decorrentes dessa concepção.
+
 ## 10. Independência e consumo
 
 Constituir um núcleo independente dos domínios de conhecimento, dos métodos de descoberta, dos mecanismos de julgamento e dos sistemas consumidores.
